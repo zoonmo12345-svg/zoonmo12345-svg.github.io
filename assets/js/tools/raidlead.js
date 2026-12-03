@@ -173,20 +173,37 @@
     // ── 한 번에 붙여넣기 ──
     function pasteSheet(file) {
       const d = sheet(`<h2>한 번에 붙여넣기</h2><p>한 줄에 한 명. 위 5명 = 1팟, 아래 5명 = 2팟. 역할(메인탱·서브탱·근딜·원딜·호법·힐러)은 이름 뒤에 써도 되고 빼도 된다거.</p>
-        <p class="shot" id="shot"><b>파티창 스크린샷</b>을 찍고 여기서 <kbd>Ctrl</kbd>+<kbd>V</kbd> 하면 이름을 읽어서 순서대로 채운다거. <label class="btn btn--sm">그림 파일 고르기<input type="file" accept="image/*" id="pf" hidden></label></p>
+        <p class="shot"><span id="shot"><b>성역 '방 정보' 창이 보이는 스크린샷</b>을 찍고 여기서 <kbd>Ctrl</kbd>+<kbd>V</kbd> 하면 파티 1·2 이름을 자리 순서대로 채운다거. [ ] 안 서버 이름과 빈 칸(ALL)은 뺀다거.</span> <label class="btn btn--sm">그림 파일 고르기<input type="file" accept="image/*" id="pf" hidden></label></p>
+        <canvas id="pv" class="shot__pv" hidden></canvas>
         <textarea class="textarea" id="pt" style="min-height:220px" placeholder="불고기 메인탱&#10;마라샹 힐러&#10;토니포트 원딜&#10;…"></textarea>
         <div class="acts"><button class="btn btn--plain" data-close>취소</button><button class="btn btn--gold" id="ok">넣기</button></div>`);
-      const pt = d.querySelector('#pt'), shot = d.querySelector('#shot'), tip = shot.innerHTML; pt.focus();
-      let busy = false;
-      const read = async f => {
-        if (busy) return; busy = true; shot.textContent = '스크린샷에서 이름을 읽는 중이라거… (처음엔 준비하느라 조금 걸린다거)';
-        try { const names = await readNames(f, p => { if (d.open) shot.textContent = '스크린샷에서 이름을 읽는 중이라거… ' + p + '%'; });
+      const pt = d.querySelector('#pt'), shot = d.querySelector('#shot'), pv = d.querySelector('#pv'); pt.focus();
+      let busy = false, last = null;
+      const say = t => { if (d.open) shot.textContent = t; };
+      const read = async (f, box) => {
+        if (busy) return; busy = true; say('스크린샷에서 이름을 읽는 중이라거… (처음엔 준비하느라 조금 걸린다거)');
+        try {
+          const res = await readNames(f, p => say('스크린샷에서 이름을 읽는 중이라거… ' + p + '%'), box); last = res.img;
           if (!d.open) return;
-          if (!names.length) shot.textContent = '이름을 못 읽었다거. 파티창만 크게 잘라서 다시 붙여넣으라거.';
-          else { pt.value = names.join('\n'); shot.textContent = names.length + '명 읽었다거. 틀린 글자는 아래에서 고치고 [넣기]를 누르라거. 역할은 같은 이름이면 그대로 둔다거.'; pt.focus(); } }
-        catch (e) { if (d.open) shot.textContent = '못 읽었다거: ' + e.message; }
+          const names = res.names.slice(); while (names.length && !names[names.length - 1]) names.pop();
+          const n = names.filter(Boolean).length;
+          if (n) { pt.value = names.map(x => x || '-').join('\n'); say(n + '명 읽었다거. 틀린 글자는 아래에서 고치고 [넣기]를 누르라거. 빈 자리는 - 로 둔다거.'); pt.focus(); }
+          else say(res.grid ? '방 정보 창은 찾았는데 이름이 안 읽혔다거. 아래 그림에서 파티 1·2 칸을 끌어서 잡아보라거.' : '방 정보 창을 못 찾았다거. 아래 그림에서 파티 1·2 이름이 있는 칸을 끌어서 잡으라거.');
+          if (!n || !res.grid) showPick(res.img); else pv.hidden = true;
+        } catch (e) { say('못 읽었다거: ' + e.message); }
         busy = false;
       };
+      // 자동으로 못 찾았을 때: 그림 위에서 끌어서 칸을 직접 잡기
+      function showPick(img) {
+        pv.hidden = false; const k = Math.min(1, 1100 / img.width); pv.width = Math.round(img.width * k); pv.height = Math.round(img.height * k);
+        const g = pv.getContext('2d'); let a0 = null, cur = null;
+        const paint = () => { g.drawImage(img, 0, 0, pv.width, pv.height); if (a0 && cur) { g.fillStyle = 'rgba(232,176,74,.25)'; g.strokeStyle = '#e8b04a'; g.lineWidth = 2; const x = Math.min(a0[0], cur[0]), y = Math.min(a0[1], cur[1]), w = Math.abs(cur[0] - a0[0]), h = Math.abs(cur[1] - a0[1]); g.fillRect(x, y, w, h); g.strokeRect(x, y, w, h); } };
+        const at = e => { const r = pv.getBoundingClientRect(); return [(e.clientX - r.left) * pv.width / r.width, (e.clientY - r.top) * pv.height / r.height]; };
+        pv.onpointerdown = e => { e.preventDefault(); pv.setPointerCapture(e.pointerId); a0 = cur = at(e); paint(); };
+        pv.onpointermove = e => { if (a0) { cur = at(e); paint(); } };
+        pv.onpointerup = e => { if (!a0) return; cur = at(e); paint(); const x = Math.min(a0[0], cur[0]) / k, y = Math.min(a0[1], cur[1]) / k, w = Math.abs(cur[0] - a0[0]) / k, h = Math.abs(cur[1] - a0[1]) / k; a0 = null; if (w > 40 && h > 30) read(img, { x, y, w, h }); };
+        paint();
+      }
       d.onpaste = e => { const f = imageOf(e); if (f) { e.preventDefault(); read(f); } };
       d.querySelector('#pf').onchange = e => { const f = e.target.files[0]; if (f) read(f); };
       d.addEventListener('close', () => { d.onpaste = null; }, { once: true });
@@ -195,7 +212,8 @@
         if (!rows.length) return;
         const old = {}; st.names.forEach((n, i) => { if (n.trim() && st.jobs[i]) old[n.trim()] = st.jobs[i]; });   // 같은 이름이면 넣어 둔 역할을 그대로 둠
         st.names.fill(''); st.jobs.fill(''); st.over = {};
-        rows.forEach((row, i) => { const w = row.split(/[\s/·]+/).filter(Boolean); const j = w.length > 1 ? roleOf(w[w.length - 1]) : ''; st.names[i] = (j ? w.slice(0, -1) : w).join(' ').slice(0, 16); st.jobs[i] = j || old[st.names[i]] || ''; });
+        rows.forEach((row, i) => { if (/^[-–—]+$/.test(row)) return;                                  // - = 빈 자리
+          const w = row.split(/[\s/·]+/).filter(Boolean); const j = w.length > 1 ? roleOf(w[w.length - 1]) : ''; st.names[i] = (j ? w.slice(0, -1) : w).join(' ').slice(0, 16); st.jobs[i] = j || old[st.names[i]] || ''; });
         persist(); d.close(); draw();
       };
       if (file) read(file);
@@ -227,31 +245,85 @@
   }
 
   // ── 파티창 스크린샷에서 이름 읽기 (글자 인식 도구 Tesseract 를 쓸 때만 내려받음) ──
+  // 기준 화면 = 성역 로비의 '방 정보' 창: [파티 1][파티 2] 머리글 띠 두 개 아래로 한 줄에 5칸씩, 칸마다 [LV·전투력 / 이름[서버] / 입장권] 세 줄.
+  // 띠 두 개를 색으로 찾고(같은 색·같은 길이로 나란한 어두운 띠) 칸마다 이름 줄만 잘라서 읽음. 빈 칸(ALL)은 빈 자리로 둠. [ ] 안(서버 이름)은 버림.
   const imageOf = e => { const it = [...((e.clipboardData && e.clipboardData.items) || [])].find(x => x.kind === 'file' && x.type.startsWith('image/')); return it ? it.getAsFile() : null; };
   let tess = null;
   const loadTess = () => tess || (tess = new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; s.onload = () => ok(window.Tesseract); s.onerror = () => { tess = null; s.remove(); no(new Error('글자 읽는 도구를 못 내려받았다거. 인터넷을 확인하라거')); }; document.head.appendChild(s); }));
-  // 줄마다 닉네임 하나 고르기: 숫자·레벨·기호 덩어리는 버리고 글자가 가장 긴 덩어리를 이름으로 봄
-  function namesFrom(text) {
-    const out = [];
-    String(text || '').split('\n').forEach(line => {
-      const c = line.split(/\s+/).map(w => w.replace(/^[^0-9A-Za-z가-힣]+|[^0-9A-Za-z가-힣]+$/g, '')).filter(w => w.length >= 2 && !/^(lv|hp|mp)?\.?\d+[%/\d.,]*$/i.test(w) && /[A-Za-z가-힣]/.test(w) && !/[^0-9A-Za-z가-힣]/.test(w));
-      const n = c.sort((a, b) => b.length - a.length)[0];
-      if (n && out[out.length - 1] !== n) out.push(n.slice(0, 16));
-    });
-    return out.slice(0, SIZE);
+  // 한 줄에서 닉네임만: [ 앞까지만 쓰고, 레벨·전투력·ALL·숫자 덩어리는 버림
+  function nameOf(line) {
+    let t = String(line || '').trim();
+    if (!t || /^\W*LV\W*\d/i.test(t)) return '';
+    t = t.replace(/\s*[\[［{(（].*$/, '');
+    const c = t.split(/\s+/).map(w => w.replace(/^[^0-9A-Za-z가-힣]+|[^0-9A-Za-z가-힣]+$/g, '')).filter(w => w && !/[^0-9A-Za-z가-힣]/.test(w) && !/^(all|lv\d*)$/i.test(w) && !/^[\d.,]+[km+]?$/i.test(w) && (/[가-힣]/.test(w) || /[A-Za-z].*[A-Za-z].*[A-Za-z]/.test(w)));
+    return (c.sort((x, y) => y.length - x.length)[0] || '').slice(0, 16);
   }
-  async function readNames(file, onProg) {
-    const T = await loadTess(), img = await createImageBitmap(file);
-    const k = Math.min(4, Math.max(1, 1800 / img.width)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
-    const g = cv.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, cv.width, cv.height);
-    const im = g.getImageData(0, 0, cv.width, cv.height), p = im.data; let sum = 0;
-    for (let i = 0; i < p.length; i += 4) { const v = Math.max(p[i], p[i + 1], p[i + 2]); p[i] = v; sum += v; }               // 색 글자도 살리려고 가장 밝은 색 값으로 흑백
-    const dark = sum / (p.length / 4) < 128;                                                                              // 어두운 바탕(게임 화면)이면 뒤집어서 흰 바탕·검은 글자로
-    for (let i = 0; i < p.length; i += 4) { let v = dark ? 255 - p[i] : p[i]; v = Math.max(0, Math.min(255, (v - 110) * 2.2 + 128)); p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255; }
-    g.putImageData(im, 0, 0);
-    const w = await T.createWorker(['kor', 'eng'], 1, { logger: m => { if (onProg && m.status === 'recognizing text') onProg(Math.round(m.progress * 100)); } });
-    try { const { data } = await w.recognize(cv); return namesFrom(data.text); } finally { w.terminate(); }
+  const namesFrom = text => String(text || '').split('\n').map(nameOf).filter(Boolean).slice(0, SIZE);
+  // 글자가 잘 읽히게: 크게 키우고, 가장 밝은 색 값으로 흑백을 만든 뒤 뒤집어서 흰 바탕·검은 글자로
+  function prep(img, sx, sy, sw, sh, k) {
+    const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(sw * k)); cv.height = Math.max(1, Math.round(sh * k));
+    const g = cv.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+    const im = g.getImageData(0, 0, cv.width, cv.height), d = im.data;
+    for (let i = 0; i < d.length; i += 4) { let v = 255 - Math.max(d[i], d[i + 1], d[i + 2]); v = Math.max(0, Math.min(255, (v - 120) * 1.8 + 128)); d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+    g.putImageData(im, 0, 0); return cv;
+  }
+  // '파티 1' '파티 2' 머리글 띠 찾기
+  function findBars(img) {
+    const W = img.width, H = img.height, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, W, H).data, found = new Map();
+    for (let y = 0; y < H; y += 2) {
+      const runs = [], o = y * W * 4; let x = 0;
+      while (x < W) {
+        const i = o + x * 4, r = d[i], gg = d[i + 1], b = d[i + 2];
+        if (Math.max(r, gg, b) > 75) { x++; continue; }
+        let x1 = x + 1;
+        while (x1 < W) { const j = o + x1 * 4; if (Math.abs(d[j] - r) > 6 || Math.abs(d[j + 1] - gg) > 6 || Math.abs(d[j + 2] - b) > 6) break; x1++; }
+        if (x1 - x >= .07 * W) runs.push([x, x1, r, gg, b]);
+        x = x1;
+      }
+      for (let i = 0; i < runs.length - 1; i++) {
+        const A = runs[i], B = runs[i + 1], la = A[1] - A[0], lb = B[1] - B[0];
+        if (Math.abs(la - lb) <= .06 * Math.max(la, lb) + 4 && B[0] - A[1] <= .09 * W && Math.abs(A[2] - B[2]) <= 6 && Math.abs(A[3] - B[3]) <= 6 && Math.abs(A[4] - B[4]) <= 6) {
+          const key = Math.round(A[1] / 8) + '_' + Math.round(B[1] / 8); if (!found.has(key)) found.set(key, []); found.get(key).push([y, A, B]);
+        }
+      }
+    }
+    let best = null;
+    found.forEach(v => { let s0 = 0; for (let i = 1; i <= v.length; i++) if (i === v.length || v[i][0] - v[i - 1][0] > 4) {
+      const seg = v.slice(s0, i), h = seg[seg.length - 1][0] - seg[0][0], ax0 = Math.min(...seg.map(t => t[1][0])), bx0 = Math.min(...seg.map(t => t[2][0])), ax1 = seg[0][1][1], bx1 = seg[0][2][1], cw = ax1 - ax0;
+      if (h >= .014 * H && h <= .09 * H && cw >= .08 * W && cw <= .32 * W && (!best || seg[0][0] < best.y0)) best = { y0: seg[0][0], y1: seg[seg.length - 1][0], ax0, ax1, bx0, bx1 };
+      s0 = i; } });
+    return best;
+  }
+  // file = 그림, box = 사람이 직접 잡은 칸(없으면 자동으로 찾음). { names: 자리 순서 10칸(빈 자리는 ''), grid: 자리까지 맞췄는지, img }
+  async function readNames(file, onProg, box) {
+    const T = await loadTess(), img = file instanceof ImageBitmap ? file : await createImageBitmap(file);
+    const bars = box ? null : findBars(img);
+    if (!bars && !box && img.width > 1000) return { names: [], grid: false, img };                         // 큰 화면인데 창을 못 찾음 → 사람이 칸을 잡게
+    const w = await T.createWorker(['kor', 'eng'], 1);
+    try {
+      if (bars) {
+        const cw = bars.ax1 - bars.ax0, pitch = cw * .3476, top = bars.y1 + cw * .012, names = [];
+        await w.setParameters({ tessedit_pageseg_mode: '7' });                                              // 한 줄짜리로 읽기
+        for (const x0 of [bars.ax0, bars.bx0]) for (let r = 0; r < HALF; r++) {
+          const sh = pitch * .30, k = Math.max(2, Math.min(6, 64 / sh));
+          const { data } = await w.recognize(prep(img, x0 + cw * .215, top + pitch * (r + .34), cw * .775, sh, k));
+          names.push(nameOf(data.text)); if (onProg) onProg(names.length * 10);
+        }
+        return { names, grid: true, img };
+      }
+      // 창 모양을 못 찾았을 때: 잡은 칸(또는 작은 그림 전체)을 왼쪽·오른쪽 반으로 나눠 위에서부터 읽음
+      const b = box || { x: 0, y: 0, w: img.width, h: img.height }, names = [];
+      await w.setParameters({ tessedit_pageseg_mode: '6' });
+      for (let c = 0; c < 2; c++) {
+        const { data } = await w.recognize(prep(img, b.x + c * b.w / 2, b.y, b.w / 2, b.h, Math.max(1.5, Math.min(4, 900 / (b.w / 2)))));
+        const col = namesFrom(data.text).slice(0, HALF); while (c === 0 && col.length < HALF) col.push('');
+        names.push(...col); if (onProg) onProg((c + 1) * 50);
+      }
+      return { names, grid: false, img };
+    } finally { w.terminate(); }
   }
 
-  window.RaidLead = { define, ROLES, namesFrom };
+  window.RaidLead = { define, ROLES, namesFrom, nameOf, readNames, findBars };
 })();

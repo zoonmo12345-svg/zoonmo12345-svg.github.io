@@ -746,3 +746,5 @@ body.landing main > * { animation: none; }
 .shot { margin: 8px 0; padding: 10px 12px; border: 1px dashed var(--line2); border-radius: 10px; background: var(--bg); font-size: 13px; color: var(--ink2); line-height: 1.7; }
 .shot b { color: var(--gold2); }
 .shot .btn { margin-left: 6px; vertical-align: middle; }
+.shot__pv { display: block; width: 100%; height: auto; margin: 0 0 8px; border: 1px solid var(--line2); border-radius: 8px; cursor: crosshair; touch-action: none; }
+.shot__pv[hidden] { display: none; }
