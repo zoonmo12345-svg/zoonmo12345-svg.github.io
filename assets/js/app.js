@@ -237,15 +237,16 @@
   }
 
   // ───── 가입·로그인 ─────
+  const nextHash = () => { let n = ''; try { n = sessionStorage.getItem('shugo_next') || ''; } catch (e) {} return /^#\/raid\?r=[\w-]+$/.test(n) ? n : '#/home'; };   // 공유 링크로 왔으면 로그인 뒤 그 모집으로
   function login() {
-    if (me()) return go('#/home');
+    if (me()) return go(nextHash());
     view.innerHTML = `<div class="page"><div class="auth"><h1>로그인</h1><p>아이디와 비밀번호를 넣으라거.</p>
       <form class="form" id="f"><label class="field"><span>아이디</span><input class="input" name="username" autocomplete="username" required autofocus></label>
       <label class="field"><span>비밀번호</span><input class="input" type="password" name="password" autocomplete="current-password" required></label>
       <p class="err" id="err"></p><button class="btn btn--gold btn--lg">로그인</button></form>
       <p class="auth__alt">처음이냐거? <a href="#/signup">가입하기</a> · 비밀번호를 잊었으면 상회장에게 초기화를 부탁하라거.</p></div></div>`;
     $('#f').onsubmit = e => { e.preventDefault(); const f = new FormData(e.target);
-      run(e.submitter, async () => { try { await S.signIn({ username: f.get('username'), password: f.get('password') }); } catch (x) { $('#err').textContent = x.message; return; } go('#/home'); }); };
+      run(e.submitter, async () => { try { await S.signIn({ username: f.get('username'), password: f.get('password') }); } catch (x) { $('#err').textContent = x.message; return; } go(nextHash()); }); };
   }
   function signup() {
     if (me()) return go('#/me');
@@ -380,7 +381,9 @@
     draw();
     return { get: () => new Date(sel) };
   }
-  async function raid() {
+  async function raid(q) {
+    const want = q && q.get('r');                                  // 공유 링크로 들어온 모집 번호
+    if (want) { try { sessionStorage.setItem('shugo_next', '#/raid?r=' + encodeURIComponent(want)); } catch (e) {} }
     const block = needMember();
     if (block) { view.innerHTML = `<div class="page page--mid"><div class="ph"><h1>레이드 모집</h1></div>${block}</div>`; return; }
     view.innerHTML = `<div class="page page--mid"><div class="ph"><div><h1>레이드 모집</h1><p>${RAID_SIZE}인 공대 · 지난 모집은 6시간 뒤 사라져</p></div>
@@ -399,16 +402,18 @@
         if (picker.get() <= Date.now()) { toast('이미 지난 시간이라거. 출발 시간을 다시 고르라거', true); return; }
         run(e.submitter, async () => { await S.createRaid({ title: f.get('title').trim(), dungeon: f.get('dungeon'), starts_at: picker.get().toISOString(), slots: RAID_SIZE, note: f.get('note').trim() }).then(id => S.joinRaid(id, f.get('role'))); d.close(); load(); refreshStatus(); }); };
     };
+    let shown = false;
     async function load() {
       const rs = await S.listRaids().catch(e => { toast(e.message, true); return []; });
       if (!$('#list')) return;
+      if (want && !shown) { try { sessionStorage.removeItem('shugo_next'); } catch (e) {} if (!rs.some(r => String(r.id) === String(want))) { shown = true; toast('그 모집은 끝났거나 지워졌다거', true); } }
       if (!rs.length) { $('#list').innerHTML = `<div class="empty"><b>잡힌 레이드가 없다거</b>오른쪽 위 '모집 올리기'로 시작한다거.</div>`; return; }
       const u = me(), days = {};
       rs.forEach(r => (days[dayKey(r.starts_at)] ||= []).push(r));
       $('#list').innerHTML = Object.values(days).map(list => `<section class="rday"><h2>${fmtDate(list[0].starts_at)}</h2>${list.map(r => {
         const mem = r.members || [], mine = mem.find(m => m.user_id === u.id), full = mem.length >= r.slots;
         const tool = Tools.list.find(t => t.dungeon && t.dungeon === r.dungeon);
-        return `<article class="raid" data-spot><div class="raid__t num">${fmtTime(r.starts_at)}</div>
+        return `<article class="raid${String(r.id) === String(want) ? ' raid--hit' : ''}" data-rid="${r.id}" data-spot><div class="raid__t num">${fmtTime(r.starts_at)}</div>
           <div><h3>${esc(r.title)}</h3><div class="meta" style="margin-top:4px">${r.dungeon ? `<span class="tag">${esc(r.dungeon)}</span>` : ''}<span>${esc(nick(r.author))} 모집</span></div>
             ${r.note ? `<p class="note2">${esc(r.note)}</p>` : ''}
             <div class="raid__row">${pips(mem.length, r.slots, !!mine)}<b class="num">${mem.length}/${r.slots}</b>${full ? '<span class="tag tag--red">마감</span>' : ''}</div>
@@ -417,10 +422,14 @@
             <div class="raid__act">${mine ? `<button class="btn btn--sm" data-leave="${r.id}">참여 취소</button>` : full ? ''
               : `<select class="select" data-role="${r.id}" aria-label="역할">${ROLES.map(x => `<option ${x === '딜러' ? 'selected' : ''}>${x}</option>`).join('')}</select><button class="btn btn--gold btn--sm" data-join="${r.id}">참여</button>`}
               ${tool ? `<a class="btn btn--sm" href="#/tool/${tool.id}?raid=${r.id}">자리 넣기</a>` : ''}
+              <button class="btn btn--sm" data-share="${r.id}">공유</button>
               ${r.author_id === u.id || isAdmin() ? `<button class="btn btn--plain btn--sm" data-delr="${r.id}">지우기</button>` : ''}</div></div></article>`;
       }).join('')}</section>`).join('');
       Fx.refresh(view);
       $$('[data-join]').forEach(b => b.onclick = () => run(b, async () => { await S.joinRaid(rid(b.dataset.join), $(`[data-role="${b.dataset.join}"]`).value); load(); }));
+      $$('[data-share]').forEach(b => b.onclick = async () => { const r = rs.find(x => String(x.id) === b.dataset.share), url = location.origin + location.pathname + '#/raid?r=' + b.dataset.share, text = `[슈고상회 레이드 모집] ${r ? r.title + ' · ' + fmtDate(r.starts_at) + ' ' + fmtTime(r.starts_at) : ''}\n${url}`;
+        try { await navigator.clipboard.writeText(text); toast('모집 링크를 복사했다거. 붙여넣어서 보내라거~'); } catch (e) { prompt('이 링크를 복사하라거', url); } });
+      if (want && !shown) { const el = $(`[data-rid="${CSS.escape(String(want))}"]`); if (el) { shown = true; el.scrollIntoView({ block: 'center' }); toast('공유받은 모집이라거. 역할 고르고 [참여]를 누르라거~'); } }
       $$('[data-leave]').forEach(b => b.onclick = () => run(b, async () => { await S.leaveRaid(rid(b.dataset.leave)); load(); }));
       $$('[data-delr]').forEach(b => b.onclick = () => { if (confirm('이 모집을 지우겠냐거?')) run(b, async () => { await S.deleteRaid(rid(b.dataset.delr)); load(); refreshStatus(); }); });
     }
@@ -627,7 +636,7 @@
       else if (key === 'board') await board(parts[1]);
       else if (key === 'post') await post(parts[1]);
       else if (key === 'write') write(q);
-      else if (key === 'raid') await raid();
+      else if (key === 'raid') await raid(q);
       else if (key === 'msg') await msgPage();
       else if (key === 'downloads') downloads();
       else if (key === 'admin') await admin(parts[1]);

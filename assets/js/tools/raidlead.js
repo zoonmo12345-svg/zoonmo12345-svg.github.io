@@ -1,8 +1,8 @@
 // 공대장 도우미 = 자리 넣기.
-// 1팟·2팟 이름과 역할(메인탱·서브탱·근딜·원딜·힐러)을 넣으면 넴드별 자리가 바로 채워지고, 짧은 공지를 한 번에 복사함.
+// 1팟·2팟 이름과 역할(메인탱·서브탱·근딜·원딜·호법·힐러)을 넣으면 넴드별 자리가 바로 채워지고, 짧은 공지를 한 번에 복사함.
 // 레이드별 내용은 data-*.js 에만 있음. 공지는 게임 채팅에 줄바꿈이 안 먹어서 한 줄로 만듦(★·◆ 로 구분).
 (function () {
-  const ROLES = ['메인탱', '서브탱', '근딜', '원딜', '힐러'];
+  const ROLES = ['메인탱', '서브탱', '근딜', '원딜', '호법', '힐러'];   // 호법 = 평소엔 근딜 취급, 자리 설정에 '호법'이 따로 적힌 곳에서만 따로 셈
   const SIZE = 10, HALF = 5;
 
   // 글자에서 역할 알아내기 (역할 이름·줄임말·직업 이름)
@@ -12,7 +12,8 @@
     if (/^(서브|섭|부탱)/.test(t)) return '서브탱';
     if (/^(메인|메탱|탱|수호)/.test(t)) return '메인탱';
     if (/^(힐|치유)/.test(t)) return '힐러';
-    if (/^(근|검성|살성|권성|호법)/.test(t)) return '근딜';
+    if (/^호법/.test(t)) return '호법';
+    if (/^(근|검성|살성|권성)/.test(t)) return '근딜';
     if (/^(원|궁성|마도|정령)/.test(t)) return '원딜';
     return '';
   }
@@ -38,7 +39,7 @@
     const nm = i => st.names[i].trim();
 
     // 넴드에 따라 자리 수가 명단·설정에 맞춰 달라질 수 있음 (slots 가 함수일 때)
-    const info = B => { const idx = st.names.map((_, i) => i).filter(has); return { n: idx.length, healers: idx.filter(i => st.jobs[i] === '힐러').length, opt: st.opt[B.id] || {} }; };
+    const info = B => { const idx = st.names.map((_, i) => i).filter(has); const roles = {}; idx.forEach(i => { const j = st.jobs[i] || ''; roles[j] = (roles[j] || 0) + 1; }); return { n: idx.length, healers: roles['힐러'] || 0, roles, opt: st.opt[B.id] || {} }; };
     const slotsOf = B => typeof B.slots === 'function' ? B.slots(info(B)) : (B.slots || null);
 
     // ── 자리 계산 ──
@@ -48,8 +49,10 @@
       if (ov && ov.length === slots.length) { slots.forEach((s, si) => { res[si] = (ov[si] || []).filter(i => i != null && has(i)); res[si].forEach(i => used.add(i)); }); return res; }
       slots.map((s, si) => si).sort((a, b) => (slots[a].pri ?? 50) - (slots[b].pri ?? 50)).forEach(si => {
         const s = slots[si];
-        const score = i => { const j = st.jobs[i]; let v = 20; if (s.jobs) { const k = s.jobs.indexOf(j); if (k >= 0) v = k; } if (s.avoid && s.avoid.includes(j)) v += 30 + s.avoid.indexOf(j); if (s.prefParty && partyOf(i) !== s.prefParty) v += .5; return v; };
-        res[si] = st.names.map((_, i) => i).filter(i => has(i) && !used.has(i) && (!s.party || partyOf(i) === s.party) && !(s.never && s.never.includes(st.jobs[i])) && !(s.only && !s.only.includes(st.jobs[i])))
+        const named = [].concat(s.jobs || [], s.avoid || [], s.never || [], s.only || []).includes('호법');
+        const jobOf = i => st.jobs[i] === '호법' && !named ? '근딜' : st.jobs[i];
+        const score = i => { const j = jobOf(i); let v = 20; if (s.jobs) { const k = s.jobs.indexOf(j); if (k >= 0) v = k; } if (s.avoid && s.avoid.includes(j)) v += 30 + s.avoid.indexOf(j); if (s.prefParty && partyOf(i) !== s.prefParty) v += .5; return v; };
+        res[si] = st.names.map((_, i) => i).filter(i => has(i) && !used.has(i) && (!s.party || partyOf(i) === s.party) && !(s.never && s.never.includes(jobOf(i))) && !(s.only && !s.only.includes(jobOf(i))))
           .sort((a, b) => score(a) - score(b) || a - b).slice(0, s.count || 1);
         res[si].forEach(i => used.add(i));
       });
@@ -68,7 +71,7 @@
     }
     // data 파일의 copy·extras 가 쓰는 도구
     function helpers(B, res) {
-      const byRole = (r, p) => st.names.map((_, i) => i).filter(i => has(i) && st.jobs[i] === r && (!p || partyOf(i) === p)).map(nm);
+      const byRole = (r, p) => st.names.map((_, i) => i).filter(i => has(i) && (st.jobs[i] === r || (r === '근딜' && st.jobs[i] === '호법')) && (!p || partyOf(i) === p)).map(nm);
       const slots = slotsOf(B) || [];
       const at = key => { const si = slots.findIndex(s => s.key === key); return si < 0 ? [] : res[si].map(nm); };
       const each = slots.map((s, si) => ({ s, names: (res[si] || []).map(nm) }));
@@ -96,7 +99,11 @@
       });
       view.querySelectorAll('[data-j]').forEach(el => el.onchange = () => { st.jobs[el.dataset.j] = el.value; persist(); drawOut(); });
       view.querySelector('#clear').onclick = () => { if (confirm('이름과 자리를 전부 비우겠냐거?')) { st.names.fill(''); st.jobs.fill(''); st.over = {}; st.opt = {}; persist(); draw(); } };
-      view.querySelector('#paste').onclick = pasteSheet;
+      view.querySelector('#paste').onclick = () => pasteSheet();
+      // 이 화면에서 파티창 스크린샷을 Ctrl+V 하면 바로 이름 읽기 창이 뜸
+      if (window.__rlPaste) document.removeEventListener('paste', window.__rlPaste);
+      window.__rlPaste = e => { if (!view.isConnected || !location.hash.startsWith('#/tool/' + R.id)) { document.removeEventListener('paste', window.__rlPaste); return; } const f = imageOf(e); if (!f || document.querySelector('dialog[open]')) return; e.preventDefault(); pasteSheet(f); };
+      document.addEventListener('paste', window.__rlPaste);
       const fr = view.querySelector('#fromRaid'); if (fr) fr.onclick = () => raidSheet();
       drawOut();
       if (q.get('raid') && ctx.isOk()) raidSheet(q.get('raid'));
@@ -164,18 +171,34 @@
     }
 
     // ── 한 번에 붙여넣기 ──
-    function pasteSheet() {
-      const d = sheet(`<h2>한 번에 붙여넣기</h2><p>한 줄에 한 명. 위 5명 = 1팟, 아래 5명 = 2팟. 역할(메인탱·서브탱·근딜·원딜·힐러)은 이름 뒤에 써도 되고 빼도 된다거.</p>
+    function pasteSheet(file) {
+      const d = sheet(`<h2>한 번에 붙여넣기</h2><p>한 줄에 한 명. 위 5명 = 1팟, 아래 5명 = 2팟. 역할(메인탱·서브탱·근딜·원딜·호법·힐러)은 이름 뒤에 써도 되고 빼도 된다거.</p>
+        <p class="shot" id="shot"><b>파티창 스크린샷</b>을 찍고 여기서 <kbd>Ctrl</kbd>+<kbd>V</kbd> 하면 이름을 읽어서 순서대로 채운다거. <label class="btn btn--sm">그림 파일 고르기<input type="file" accept="image/*" id="pf" hidden></label></p>
         <textarea class="textarea" id="pt" style="min-height:220px" placeholder="불고기 메인탱&#10;마라샹 힐러&#10;토니포트 원딜&#10;…"></textarea>
         <div class="acts"><button class="btn btn--plain" data-close>취소</button><button class="btn btn--gold" id="ok">넣기</button></div>`);
-      d.querySelector('#pt').focus();
+      const pt = d.querySelector('#pt'), shot = d.querySelector('#shot'), tip = shot.innerHTML; pt.focus();
+      let busy = false;
+      const read = async f => {
+        if (busy) return; busy = true; shot.textContent = '스크린샷에서 이름을 읽는 중이라거… (처음엔 준비하느라 조금 걸린다거)';
+        try { const names = await readNames(f, p => { if (d.open) shot.textContent = '스크린샷에서 이름을 읽는 중이라거… ' + p + '%'; });
+          if (!d.open) return;
+          if (!names.length) shot.textContent = '이름을 못 읽었다거. 파티창만 크게 잘라서 다시 붙여넣으라거.';
+          else { pt.value = names.join('\n'); shot.textContent = names.length + '명 읽었다거. 틀린 글자는 아래에서 고치고 [넣기]를 누르라거. 역할은 같은 이름이면 그대로 둔다거.'; pt.focus(); } }
+        catch (e) { if (d.open) shot.textContent = '못 읽었다거: ' + e.message; }
+        busy = false;
+      };
+      d.onpaste = e => { const f = imageOf(e); if (f) { e.preventDefault(); read(f); } };
+      d.querySelector('#pf').onchange = e => { const f = e.target.files[0]; if (f) read(f); };
+      d.addEventListener('close', () => { d.onpaste = null; }, { once: true });
       d.querySelector('#ok').onclick = () => {
-        const rows = d.querySelector('#pt').value.split(/[\n,]+/).map(x => x.trim()).filter(Boolean).slice(0, SIZE);
+        const rows = pt.value.split(/[\n,]+/).map(x => x.trim()).filter(Boolean).slice(0, SIZE);
         if (!rows.length) return;
+        const old = {}; st.names.forEach((n, i) => { if (n.trim() && st.jobs[i]) old[n.trim()] = st.jobs[i]; });   // 같은 이름이면 넣어 둔 역할을 그대로 둠
         st.names.fill(''); st.jobs.fill(''); st.over = {};
-        rows.forEach((row, i) => { const w = row.split(/[\s/·]+/).filter(Boolean); const j = w.length > 1 ? roleOf(w[w.length - 1]) : ''; st.names[i] = (j ? w.slice(0, -1) : w).join(' ').slice(0, 16); st.jobs[i] = j; });
+        rows.forEach((row, i) => { const w = row.split(/[\s/·]+/).filter(Boolean); const j = w.length > 1 ? roleOf(w[w.length - 1]) : ''; st.names[i] = (j ? w.slice(0, -1) : w).join(' ').slice(0, 16); st.jobs[i] = j || old[st.names[i]] || ''; });
         persist(); d.close(); draw();
       };
+      if (file) read(file);
     }
 
     // ── 레이드 모집 명단에서 불러오기 ──
@@ -203,5 +226,32 @@
     draw();
   }
 
-  window.RaidLead = { define, ROLES };
+  // ── 파티창 스크린샷에서 이름 읽기 (글자 인식 도구 Tesseract 를 쓸 때만 내려받음) ──
+  const imageOf = e => { const it = [...((e.clipboardData && e.clipboardData.items) || [])].find(x => x.kind === 'file' && x.type.startsWith('image/')); return it ? it.getAsFile() : null; };
+  let tess = null;
+  const loadTess = () => tess || (tess = new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; s.onload = () => ok(window.Tesseract); s.onerror = () => { tess = null; s.remove(); no(new Error('글자 읽는 도구를 못 내려받았다거. 인터넷을 확인하라거')); }; document.head.appendChild(s); }));
+  // 줄마다 닉네임 하나 고르기: 숫자·레벨·기호 덩어리는 버리고 글자가 가장 긴 덩어리를 이름으로 봄
+  function namesFrom(text) {
+    const out = [];
+    String(text || '').split('\n').forEach(line => {
+      const c = line.split(/\s+/).map(w => w.replace(/^[^0-9A-Za-z가-힣]+|[^0-9A-Za-z가-힣]+$/g, '')).filter(w => w.length >= 2 && !/^(lv|hp|mp)?\.?\d+[%/\d.,]*$/i.test(w) && /[A-Za-z가-힣]/.test(w) && !/[^0-9A-Za-z가-힣]/.test(w));
+      const n = c.sort((a, b) => b.length - a.length)[0];
+      if (n && out[out.length - 1] !== n) out.push(n.slice(0, 16));
+    });
+    return out.slice(0, SIZE);
+  }
+  async function readNames(file, onProg) {
+    const T = await loadTess(), img = await createImageBitmap(file);
+    const k = Math.min(4, Math.max(1, 1800 / img.width)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+    const g = cv.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, cv.width, cv.height);
+    const im = g.getImageData(0, 0, cv.width, cv.height), p = im.data; let sum = 0;
+    for (let i = 0; i < p.length; i += 4) { const v = Math.max(p[i], p[i + 1], p[i + 2]); p[i] = v; sum += v; }               // 색 글자도 살리려고 가장 밝은 색 값으로 흑백
+    const dark = sum / (p.length / 4) < 128;                                                                              // 어두운 바탕(게임 화면)이면 뒤집어서 흰 바탕·검은 글자로
+    for (let i = 0; i < p.length; i += 4) { let v = dark ? 255 - p[i] : p[i]; v = Math.max(0, Math.min(255, (v - 110) * 2.2 + 128)); p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255; }
+    g.putImageData(im, 0, 0);
+    const w = await T.createWorker(['kor', 'eng'], 1, { logger: m => { if (onProg && m.status === 'recognizing text') onProg(Math.round(m.progress * 100)); } });
+    try { const { data } = await w.recognize(cv); return namesFrom(data.text); } finally { w.terminate(); }
+  }
+
+  window.RaidLead = { define, ROLES, namesFrom };
 })();

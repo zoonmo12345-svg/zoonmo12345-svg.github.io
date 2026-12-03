@@ -740,3 +740,9 @@ body.landing main > * { animation: none; }
 .ck-ctl b { min-width: 20px; text-align: center; font-size: 16px; color: var(--gold2); }
 .ck-ctl em { font-style: normal; font-weight: 500; font-size: 12px; color: var(--mut); }
 .ck-ctl .ck-ctl__a { width: auto; padding: 0 10px; font-size: 12px; font-weight: 700; }
+
+/* 레이드 모집 공유 · 스크린샷 붙여넣기 */
+.raid--hit { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(232, 176, 74, .35); }
+.shot { margin: 8px 0; padding: 10px 12px; border: 1px dashed var(--line2); border-radius: 10px; background: var(--bg); font-size: 13px; color: var(--ink2); line-height: 1.7; }
+.shot b { color: var(--gold2); }
+.shot .btn { margin-left: 6px; vertical-align: middle; }
